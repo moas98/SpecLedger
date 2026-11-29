@@ -36,6 +36,11 @@ Copy or download the change report as `.md`, or press **Select new + changed in 
 - Tick a whole tag or individual endpoints (tags are grouped by their dotted names, e.g. `Home.Identity.Account`).
 - The Markdown preview updates live. **Copy MD** or **Download .md**.
 
+### Interface
+- Light and dark theme (follows your system; the half-circle button in the header switches and remembers it).
+- Press `/` anywhere to jump to the endpoint search.
+- Status colours are consistent everywhere: green = new, amber = changed, red = removed, violet = affected by a type change.
+
 ### Coverage tab
 Lists every distinct keyword found in your swagger file and whether the export renders it, plus totals (endpoints, parameters, schemas, enums, examples) and every enum value that has no Arabic label.
 

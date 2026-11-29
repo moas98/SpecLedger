@@ -353,7 +353,7 @@ function render() {
   if (!has) { $$('.view').forEach(v => v.hidden = true); return }
   $('#cur').innerHTML = metas.map(m => `<option value="${m.id}" ${m.id === curId ? 'selected' : ''}>${esc(label(m))}</option>`).join('');
   $('#base').innerHTML = '<option value="">— none —</option>' + metas.filter(m => m.id !== curId).map(m => `<option value="${m.id}" ${m.id === baseId ? 'selected' : ''}>${esc(label(m))}</option>`).join('');
-  const t = M?.spec.info || {}; $('#meta').textContent = `${t.title || ''} v${t.version || '?'} · ${M?.ops.size} endpoints · ${Object.keys(S).length} schemas`;
+  const t = M?.spec.info || {}; $('#meta').innerHTML = [t.title, 'v' + (t.version || '?'), M?.ops.size + ' endpoints', Object.keys(S).length + ' schemas'].filter(Boolean).map(x => `<i>${esc(x)}</i>`).join('');
   const n = D ? D.ops.added.length + D.ops.changed.length + D.ops.typed.length + D.ops.removed.length + D.meta.length : 0; $('#chgN').textContent = n || '';
   showTab(tab); renderTree(); renderChanges(); renderSnaps(); renderCoverage();
 }
@@ -384,7 +384,8 @@ function syncChecks() {
   $$('#tree details').forEach(d => { const r = $$('input[data-k]', d), n = r.filter(i => i.checked).length, b = $('input[data-tag]', d); b.checked = n > 0 && n === r.length; b.indeterminate = n > 0 && n < r.length });
   refreshMd();
 }
-let mt; function refreshMd() { clearTimeout(mt); mt = setTimeout(() => { const k = [...sel]; $('#selN').textContent = k.length + ' selected'; const md = k.length ? genMd(k, { raw: $('#raw').checked }) : '← Tick endpoints or whole tags on the left.\n\nThe Markdown for everything you select (URL, permissions, parameters, validation, TypeScript interfaces, enums with Arabic/English labels, notes) appears here.'; $('#out').textContent = md; $('#size').textContent = k.length ? kb(md.length) + ' · ' + md.split('\n').length + ' lines' : '' }, 120) }
+let mt; function refreshMd() { clearTimeout(mt); mt = setTimeout(() => { const k = [...sel]; $('#selN').textContent = k.length + ' selected'; const md = k.length ? genMd(k, { raw: $('#raw').checked }) : '← Tick endpoints or whole tags on the left.\n\nThe Markdown for everything you select (URL, permissions, parameters, validation, TypeScript interfaces, enums with Arabic/English labels, notes) appears here.'; $('#out').innerHTML = k.length && md.length < 400000 ? hl(md) : esc(md); $('#size').textContent = k.length ? kb(md.length) + ' · ' + md.split('\n').length + ' lines' : '' }, 120) }
+const hl = t => esc(t).replace(/^(#{1,6} .*)$/gm, '<span class="h">$1</span>').replace(/^(&gt; .*)$/gm, '<span class="q">$1</span>').replace(/^(```.*)$/gm, '<span class="f">$1</span>').replace(/^(\|.*)$/gm, '<span class="t">$1</span>');
 const mdNow = () => genMd([...sel], { raw: $('#raw').checked });
 
 function renderChanges() {
@@ -437,6 +438,8 @@ $('#tree').onchange = e => {
 };
 $('#selVis').onclick = () => { $$('#tree input[data-k]').forEach(i => sel.add(i.dataset.k)); syncChecks() };
 $('#raw').onchange = refreshMd;
+$('#theme').onclick = () => { const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; r.dataset.theme = dark ? 'light' : 'dark'; try { localStorage.setItem('sl-theme', r.dataset.theme) } catch { } };
+addEventListener('keydown', e => { if (e.key === '/' && metas.length && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); showTab('explorer'); $('#q').focus() } });
 $('#clr').onclick = () => { sel.clear(); syncChecks() };
 $('#selDiff').onclick = () => { D.st.forEach((v, k) => sel.add(k)); syncChecks(); toast(sel.size + ' new/changed endpoints selected') };
 $('#copy').onclick = () => sel.size ? copy(mdNow()) : toast('Select endpoints first');
