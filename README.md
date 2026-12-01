@@ -16,9 +16,10 @@ The Google Fonts link is optional; without internet the page falls back to syste
 
 ### Snapshots
 - Every uploaded file is stored in your browser (IndexedDB) with its upload date, API version, endpoint and schema counts.
+- Every upload opens a **name dialog**: edit each snapshot's name before saving, or change the **default name pattern** (tokens `{file}`, `{title}`, `{version}`, `{date}`); the pattern is remembered for next uploads.
 - Uploading a file identical to a stored one is detected and skipped.
 - The two dropdowns at the top choose **Viewing** (the snapshot you work with) and **compared with** (the baseline). After an upload, the previous snapshot becomes the baseline automatically.
-- The **Snapshots** tab lists all stored files; view, use one as baseline, or delete it.
+- The **Snapshots** tab lists all stored files: view, use as baseline, **rename** (inline, Enter to save, Esc to cancel), **delete** one, or **Delete all**.
 
 ### Changes tab
 Compares the viewed snapshot with the baseline:

@@ -321,18 +321,43 @@ let tt; const toast = t => { const e = $('#toast'); e.textContent = t; e.classLi
 const save = (name, text) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000) };
 const copy = async t => { try { await navigator.clipboard.writeText(t) } catch { const x = document.createElement('textarea'); x.value = t; document.body.append(x); x.select(); document.execCommand('copy'); x.remove() } toast('Copied to clipboard') };
 
+/* default snapshot name: a pattern the person can edit; tokens {file} {title} {version} {date} */
+const pat0 = () => { try { return localStorage.getItem('sl-pattern') || '{file}' } catch { return '{file}' } };
+const fmtName = (pt, it) => pt.replace(/\{(file|title|version|date)\}/g, (_, k) => ({ file: it.file.replace(/\.json$/i, ''), title: it.spec.info?.title || '', version: it.spec.info?.version || '', date: new Date().toISOString().slice(0, 10) })[k]).replace(/\s+/g, ' ').trim() || it.file;
+function askNames(items) {
+  return new Promise(res => {
+    const d = $('#dlg'), rows = $('#dlgRows'), pat = $('#pat');
+    pat.value = pat0(); d.returnValue = '';
+    rows.innerHTML = items.map((it, i) => `<label class="nrow"><span class="fn">${esc(it.file)}<small>${kb(it.size)} · ${it.ops} endpoints</small></span><input class="txt" data-i="${i}" maxlength="120" autocomplete="off"></label>`).join('');
+    const fill = () => items.forEach((it, i) => { const inp = rows.children[i].querySelector('input'); if (!inp.dataset.edited) inp.value = fmtName(pat.value, it) });
+    rows.oninput = e => { if (e.target.dataset.i !== undefined) e.target.dataset.edited = 1 };
+    pat.oninput = fill; fill();
+    d.onclose = () => {
+      if (d.returnValue !== 'ok') return res(null);
+      try { localStorage.setItem('sl-pattern', pat.value.trim() || '{file}') } catch { }
+      res(items.map((it, i) => rows.children[i].querySelector('input').value.trim() || it.file));
+    };
+    d.showModal(); const f = rows.querySelector('input'); f.focus(); f.select();
+  });
+}
 async function ingest(files) {
-  let last = '';
+  let last = ''; const items = [];
   for (const f of files) {
     let spec, text;
     try { text = await f.text(); spec = JSON.parse(text) } catch { toast(f.name + ': not valid JSON'); continue }
     if (!spec.paths) { toast(f.name + ': no "paths" — not a swagger/OpenAPI file'); continue }
-    const h = hash(text), dup = metas.find(m => m.hash === h);
-    if (dup) { toast(`${f.name} is identical to stored snapshot "${dup.name}"`); last = dup.id; continue }
-    const mm = build(spec), id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-    const meta = { id, name: f.name, addedAt: Date.now(), size: text.length, hash: h, title: spec.info?.title || '', version: spec.info?.version || '', ops: mm.ops.size, schemas: Object.keys(mm.S).length };
-    await dbq('spec', 'readwrite', s => s.put(spec, id)); await dbq('meta', 'readwrite', s => s.put(meta));
-    metas.unshift(meta); last = id;
+    const h = hash(text), dup = metas.find(m => m.hash === h) || items.find(x => x.hash === h);
+    if (dup) { toast(`${f.name} is identical to "${dup.name || dup.file}" — skipped`); if (dup.id) last = dup.id; continue }
+    const mm = build(spec); items.push({ file: f.name, spec, hash: h, size: text.length, ops: mm.ops.size, schemas: Object.keys(mm.S).length });
+  }
+  if (items.length) {
+    const names = await askNames(items);
+    if (names) for (const [i, it] of items.entries()) {
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      const meta = { id, name: names[i], file: it.file, addedAt: Date.now() + i, size: it.size, hash: it.hash, title: it.spec.info?.title || '', version: it.spec.info?.version || '', ops: it.ops, schemas: it.schemas };
+      await dbq('spec', 'readwrite', s => s.put(it.spec, id)); await dbq('meta', 'readwrite', s => s.put(meta));
+      metas.unshift(meta); last = id;
+    }
   }
   if (!last) return;
   metas.sort((a, b) => b.addedAt - a.addedAt);
@@ -414,8 +439,18 @@ function renderCoverage() {
     `<table><thead><tr><th>Level</th><th>Keyword</th><th>Occurrences</th><th>Export</th></tr></thead><tbody>${a.rows.sort((x, y) => (x.status === 'raw') - (y.status === 'raw') || x.level.localeCompare(y.level)).map(r => `<tr><td>${r.level}</td><td class="n">${esc(r.key)}</td><td class="n">${r.n}</td><td class="${r.status === 'raw' ? 'warn' : 'ok'}">${r.status === 'raw' ? 'Raw JSON only' : 'Rendered'}</td></tr>`).join('')}</tbody></table>`;
 }
 function renderSnaps() {
-  $('#v-snaps').innerHTML = `<table><thead><tr><th>File</th><th>Uploaded</th><th>Version</th><th>Endpoints</th><th>Schemas</th><th>Size</th><th></th></tr></thead><tbody>` +
-    metas.map(m => `<tr class="${m.id === curId ? 'cur' : ''}"><td>${esc(m.name)}</td><td class="n">${fmt(m.addedAt)}</td><td class="n">${esc(m.version)}</td><td class="n">${m.ops}</td><td class="n">${m.schemas}</td><td class="n">${kb(m.size)}</td><td><button data-a="view" data-id="${m.id}">View</button> <button data-a="base" data-id="${m.id}">Use as baseline</button> <button data-a="del" data-id="${m.id}">Delete</button></td></tr>`).join('') + '</tbody></table>';
+  $('#v-snaps').innerHTML = `<div class="bar"><button data-a="all" class="danger">Delete all</button><span class="hint">Rename a snapshot to tell versions apart, for example “Release 2.4”. New uploads ask for a name first.</span></div><table><thead><tr><th>Name</th><th>Uploaded</th><th>Version</th><th>Endpoints</th><th>Schemas</th><th>Size</th><th></th></tr></thead><tbody>` +
+    metas.map(m => `<tr class="${m.id === curId ? 'cur' : ''}"><td>${esc(m.name)}${m.file && m.file !== m.name ? `<small class="orig">${esc(m.file)}</small>` : ''}</td><td class="n">${fmt(m.addedAt)}</td><td class="n">${esc(m.version)}</td><td class="n">${m.ops}</td><td class="n">${m.schemas}</td><td class="n">${kb(m.size)}</td><td class="acts"><button data-a="view" data-id="${m.id}">View</button><button data-a="base" data-id="${m.id}">Baseline</button><button data-a="ren" data-id="${m.id}">Rename</button><button data-a="del" data-id="${m.id}" class="danger">Delete</button></td></tr>`).join('') + '</tbody></table>';
+}
+function startRename(m, tr) {
+  const td = tr.firstElementChild; td.innerHTML = `<input class="txt ren" maxlength="120" value="${esc(m.name)}" aria-label="Snapshot name">`;
+  const inp = $('input', td); inp.focus(); inp.select(); let done = false;
+  const end = async ok => {
+    if (done) return; done = true; const v = inp.value.trim();
+    if (ok && v && v !== m.name) { m.name = v; await dbq('meta', 'readwrite', s => s.put(m)); if (m.id === curId) curLabel = label(m); toast('Renamed') }
+    render();
+  };
+  inp.onkeydown = e => { if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false) }; inp.onblur = () => end(true);
 }
 
 /* ---------- events ---------- */
@@ -451,13 +486,21 @@ $('#v-changes').onclick = e => {
   if (id === 'repCopy') copy(rep()); if (id === 'repDl') save('api-changes.md', rep());
 };
 $('#v-snaps').onclick = async e => {
-  const b = e.target.closest('button'); if (!b) return; const id = b.dataset.id;
+  const b = e.target.closest('button'); if (!b) return; const id = b.dataset.id, m = metas.find(x => x.id === id);
+  if (b.dataset.a === 'all') {
+    if (!confirm(`Delete all ${metas.length} saved snapshots? This cannot be undone.`)) return;
+    await dbq('meta', 'readwrite', s => s.clear()); await dbq('spec', 'readwrite', s => s.clear());
+    metas = []; curId = baseId = ''; M = null; B = null; D = null; sel.clear(); render(); toast('All snapshots deleted'); return;
+  }
+  if (!m) return;
   if (b.dataset.a === 'view') { curId = id; if (baseId === id) baseId = ''; await load() }
-  if (b.dataset.a === 'base') { baseId = id; if (curId === id) curId = metas.find(m => m.id !== id)?.id || id; await load(); showTab('changes') }
-  if (b.dataset.a === 'del' && confirm('Delete this snapshot?')) {
+  if (b.dataset.a === 'base') { baseId = id; if (curId === id) curId = metas.find(x => x.id !== id)?.id || id; await load(); showTab('changes') }
+  if (b.dataset.a === 'ren') startRename(m, b.closest('tr'));
+  if (b.dataset.a === 'del' && confirm(`Delete snapshot “${m.name}”? This cannot be undone.`)) {
     await dbq('meta', 'readwrite', s => s.delete(id)); await dbq('spec', 'readwrite', s => s.delete(id));
-    metas = metas.filter(m => m.id !== id); if (curId === id) curId = metas[0]?.id || ''; if (baseId === id) baseId = '';
+    metas = metas.filter(x => x.id !== id); if (curId === id) curId = metas[0]?.id || ''; if (baseId === id) baseId = '';
     if (!curId) { M = null; render() } else await load();
+    toast('Snapshot deleted');
   }
 };
 

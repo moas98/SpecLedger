@@ -167,3 +167,25 @@ footer a:hover{color:var(--accent)}
 #toast.on{opacity:1;translate:-50% -6px}
 @media(max-width:900px){#v-explorer{flex-direction:column;margin:4px 12px 12px}aside{width:100%;max-height:46vh;border-right:0;border-bottom:1px solid var(--line)}.cmp{margin-left:0}header,.subhead{padding-inline:16px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* name dialog, rename, danger actions */
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:0;box-shadow:var(--shadow);width:min(560px,calc(100vw - 32px))}
+dialog::backdrop{background:oklch(20% .03 260/.55);backdrop-filter:blur(3px)}
+dialog[open]{animation:dlg .18s ease-out}
+@keyframes dlg{from{opacity:0;transform:translateY(8px) scale(.98)}}
+.dh{padding:20px 22px 4px}.dh h2{margin:0 0 4px;font-size:17px;font-weight:600;letter-spacing:-.01em}.dh p{margin:0;color:var(--mute)}
+.db{padding:16px 22px;max-height:55vh;overflow:auto}
+.df{display:flex;justify-content:flex-end;gap:8px;padding:14px 22px;border-top:1px solid var(--line);background:var(--sunken)}
+.nrow{display:grid;gap:5px;margin-bottom:12px}
+.nrow .fn{font-weight:500;overflow:hidden;text-overflow:ellipsis}
+.nrow .fn small{margin-left:8px;color:var(--mute);font:400 11.5px var(--mono)}
+.pat{padding-top:12px;border-top:1px solid var(--line);margin-top:4px}
+input.txt{height:36px;width:100%;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--sunken);outline:0}
+input.txt:focus{border-color:var(--accent);outline:2px solid color-mix(in oklab,var(--accent) 25%,transparent)}
+.tok{margin:0;color:var(--mute);font-size:12px}.tok code{font:11.5px var(--mono);background:var(--sunken);border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.orig{display:block;font:11px var(--mono);color:var(--mute)}
+input.ren{height:30px;min-width:200px}
+td.acts{white-space:nowrap;text-align:end}
+td button{height:26px;padding:0 9px;font-size:12px;margin-left:4px}
+button.danger:hover{border-color:var(--del);color:var(--del);background:color-mix(in oklab,var(--del) 8%,var(--surface))}
+.bar .hint{align-self:center;margin-left:6px}
