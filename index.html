@@ -1,109 +1,245 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SpecLedger — Swagger snapshots, diff &amp; Markdown export</title>
-<link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="apple-touch-icon" href="favicon.svg">
-<meta name="theme-color" content="#10222b">
-<script>try{var t=localStorage.getItem('sl-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css">
-</head>
-<body>
-<header>
-  <div class="brand">
-    <img src="favicon.svg" alt="" width="32" height="32">
-    <div><b>SpecLedger</b><span>Swagger snapshots, diff and Markdown export</span></div>
-  </div>
-  <div class="sp"></div>
-  <button id="theme" class="icon" aria-label="Switch light / dark theme" title="Switch light / dark theme"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
-  <button id="upBtn" class="pri"><svg class="i" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 20h16"/></svg>Upload swagger.json</button>
-  <input id="file" type="file" accept=".json,application/json" multiple hidden>
-</header>
-
-<div class="subhead">
-  <nav id="tabs" hidden>
-    <button data-t="explorer" class="on">Explorer</button>
-    <button data-t="changes">Changes <i id="chgN"></i></button>
-    <button data-t="snaps">Snapshots</button>
-    <button data-t="coverage">Coverage</button>
-  </nav>
-  <div id="cmp" class="cmp" hidden>
-    <label><span>Viewing</span><select id="cur"></select></label>
-    <svg class="i swap" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h13m0 0-3-3m3 3-3 3M17 17H4m0 0 3-3m-3 3 3 3"/></svg>
-    <label><span>Compared with</span><select id="base"></select></label>
-    <div id="meta"></div>
-  </div>
-</div>
-
-<main>
-  <section id="drop" class="drop">
-    <div class="copy">
-      <h1>Know exactly what changed in your API.</h1>
-      <p>Drop a swagger.json and SpecLedger keeps it as a snapshot in your browser. Upload the next version and it shows what is new, removed or changed, then exports the endpoints you pick as one Markdown file.</p>
-      <div class="actions"><button class="pri big" id="upBtn2"><svg class="i" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 20h16"/></svg>Choose file</button><span class="hint">or drag it anywhere onto this page</span></div>
-      <ul class="feats">
-        <li class="a">Permissions, parameters, TypeScript types and validation</li>
-        <li class="c">Enums with their Arabic and English labels</li>
-        <li class="r">Everything stays in your browser</li>
-      </ul>
-    </div>
-    <div class="art" aria-hidden="true">
-      <div class="r a"><i>+</i><span>POST /api/v1/Visits/Create</span><em>Allowed Roles 212</em></div>
-      <div class="r"><i></i><span>GET /api/v1/Account/MyLogins</span></div>
-      <div class="r c"><i>~</i><span>GET /api/v1/Patients/Search</span><em>pageSize optional → required</em></div>
-      <div class="r c"><i>~</i><span>enum vouType = 3</span><em dir="auto">سند قيد → سند صرف</em></div>
-      <div class="r"><i></i><span>PUT /api/v1/ReportTemplates/Update</span></div>
-      <div class="r d"><i>−</i><span>GET /api/v1/Legacy/Export</span></div>
-    </div>
-  </section>
-
-  <section id="v-explorer" class="view" hidden>
-    <aside>
-      <div class="tools">
-        <div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="Search path, summary, permission, tag" autocomplete="off"><kbd>/</kbd></div>
-        <div class="chips" id="chips"><button data-f="all" class="on">All</button><button data-f="new">New</button><button data-f="changed">Changed</button></div>
-        <div class="btns"><button id="selVis">Select visible</button><button id="selDiff">Select new + changed</button><button id="clr">Clear</button></div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SpecLedger — Swagger snapshots, diff &amp; Markdown export</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="apple-touch-icon" href="favicon.svg" />
+    <meta name="theme-color" content="#10222b" />
+    <meta
+      name="google-site-verification"
+      content="uYLX4aQPierO7QRj9cMmAyAdT247wVJpQkEA8N5Kj4s"
+    />
+    <script>
+      try {
+        var t = localStorage.getItem("sl-theme");
+        if (t) document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <img src="favicon.svg" alt="" width="32" height="32" />
+        <div>
+          <b>SpecLedger</b
+          ><span>Swagger snapshots, diff and Markdown export</span>
+        </div>
       </div>
-      <div id="tree"></div>
-    </aside>
-    <article>
-      <div class="otool">
-        <b id="selN">0 selected</b><span id="size"></span>
-        <div class="sp"></div>
-        <label class="chk" title="Append the untouched OpenAPI JSON of every endpoint and schema, so nothing can be missing"><input type="checkbox" id="raw" checked> Raw JSON</label>
-        <button id="copy"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>Copy MD</button>
-        <button id="dl" class="pri"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v12m0 0 5-5m-5 5-5-5M4 20h16"/></svg>Download .md</button>
+      <div class="sp"></div>
+      <button
+        id="theme"
+        class="icon"
+        aria-label="Switch light / dark theme"
+        title="Switch light / dark theme"
+      >
+        <svg class="i" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" />
+        </svg>
+      </button>
+      <button id="upBtn" class="pri">
+        <svg class="i" viewBox="0 0 24 24">
+          <path d="M12 16V4m0 0L7 9m5-5 5 5M4 20h16" /></svg
+        >Upload swagger.json
+      </button>
+      <input
+        id="file"
+        type="file"
+        accept=".json,application/json"
+        multiple
+        hidden
+      />
+    </header>
+
+    <div class="subhead">
+      <nav id="tabs" hidden>
+        <button data-t="explorer" class="on">Explorer</button>
+        <button data-t="changes">Changes <i id="chgN"></i></button>
+        <button data-t="snaps">Snapshots</button>
+        <button data-t="coverage">Coverage</button>
+      </nav>
+      <div id="cmp" class="cmp" hidden>
+        <label
+          ><span>Viewing</span
+          ><select id="cur"></select
+        ></label>
+        <svg class="i swap" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M7 7h13m0 0-3-3m3 3-3 3M17 17H4m0 0 3-3m-3 3 3 3" />
+        </svg>
+        <label
+          ><span>Compared with</span
+          ><select id="base"></select
+        ></label>
+        <div id="meta"></div>
       </div>
-      <pre id="out" dir="auto"></pre>
-    </article>
-  </section>
-
-  <section id="v-changes" class="view pad" hidden></section>
-  <section id="v-snaps" class="view pad" hidden></section>
-  <section id="v-coverage" class="view pad" hidden></section>
-</main>
-
-<footer>
-  <span>SpecLedger</span>
-  <span>Created by <a href="https://github.com/moas98" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>moas98</a></span>
-</footer>
-<dialog id="dlg">
-  <form method="dialog">
-    <div class="dh"><h2>Name your snapshot</h2><p>This name appears in the snapshot lists and in the export header. You can rename it later in the Snapshots tab.</p></div>
-    <div class="db">
-      <div id="dlgRows"></div>
-      <label class="nrow pat"><span class="fn">Default name pattern<small>saved for next uploads</small></span><input class="txt" id="pat" maxlength="120" autocomplete="off" spellcheck="false"></label>
-      <p class="tok">Tokens: <code>{file}</code> file name, <code>{title}</code> API title, <code>{version}</code> API version, <code>{date}</code> today.</p>
     </div>
-    <div class="df"><button type="button" onclick="document.getElementById('dlg').close('cancel')">Cancel</button><button class="pri" value="ok">Save snapshot</button></div>
-  </form>
-</dialog>
-<div id="toast" role="status"></div>
-<script src="app.js"></script>
-</body>
+
+    <main>
+      <section id="drop" class="drop">
+        <div class="copy">
+          <h1>Know exactly what changed in your API.</h1>
+          <p>
+            Drop a swagger.json and SpecLedger keeps it as a snapshot in your
+            browser. Upload the next version and it shows what is new, removed
+            or changed, then exports the endpoints you pick as one Markdown
+            file.
+          </p>
+          <div class="actions">
+            <button class="pri big" id="upBtn2">
+              <svg class="i" viewBox="0 0 24 24">
+                <path d="M12 16V4m0 0L7 9m5-5 5 5M4 20h16" /></svg
+              >Choose file</button
+            ><span class="hint">or drag it anywhere onto this page</span>
+          </div>
+          <ul class="feats">
+            <li class="a">
+              Permissions, parameters, TypeScript types and validation
+            </li>
+            <li class="c">Enums with their Arabic and English labels</li>
+            <li class="r">Everything stays in your browser</li>
+          </ul>
+        </div>
+        <div class="art" aria-hidden="true">
+          <div class="r a">
+            <i>+</i><span>POST /api/v1/Visits/Create</span
+            ><em>Allowed Roles 212</em>
+          </div>
+          <div class="r"><i></i><span>GET /api/v1/Account/MyLogins</span></div>
+          <div class="r c">
+            <i>~</i><span>GET /api/v1/Patients/Search</span
+            ><em>pageSize optional → required</em>
+          </div>
+          <div class="r c">
+            <i>~</i><span>enum vouType = 3</span
+            ><em dir="auto">سند قيد → سند صرف</em>
+          </div>
+          <div class="r">
+            <i></i><span>PUT /api/v1/ReportTemplates/Update</span>
+          </div>
+          <div class="r d"><i>−</i><span>GET /api/v1/Legacy/Export</span></div>
+        </div>
+      </section>
+
+      <section id="v-explorer" class="view" hidden>
+        <aside>
+          <div class="tools">
+            <div class="search">
+              <svg class="i" viewBox="0 0 24 24">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" /></svg
+              ><input
+                id="q"
+                placeholder="Search path, summary, permission, tag"
+                autocomplete="off"
+              /><kbd>/</kbd>
+            </div>
+            <div class="chips" id="chips">
+              <button data-f="all" class="on">All</button
+              ><button data-f="new">New</button
+              ><button data-f="changed">Changed</button>
+            </div>
+            <div class="btns">
+              <button id="selVis">Select visible</button
+              ><button id="selDiff">Select new + changed</button
+              ><button id="clr">Clear</button>
+            </div>
+          </div>
+          <div id="tree"></div>
+        </aside>
+        <article>
+          <div class="otool">
+            <b id="selN">0 selected</b><span id="size"></span>
+            <div class="sp"></div>
+            <label
+              class="chk"
+              title="Append the untouched OpenAPI JSON of every endpoint and schema, so nothing can be missing"
+              ><input type="checkbox" id="raw" checked /> Raw JSON</label
+            >
+            <button id="copy">
+              <svg class="i" viewBox="0 0 24 24">
+                <rect x="9" y="9" width="11" height="11" rx="2" />
+                <path d="M5 15V6a2 2 0 0 1 2-2h8" /></svg
+              >Copy MD
+            </button>
+            <button id="dl" class="pri">
+              <svg class="i" viewBox="0 0 24 24">
+                <path d="M12 4v12m0 0 5-5m-5 5-5-5M4 20h16" /></svg
+              >Download .md
+            </button>
+          </div>
+          <pre id="out" dir="auto"></pre>
+        </article>
+      </section>
+
+      <section id="v-changes" class="view pad" hidden></section>
+      <section id="v-snaps" class="view pad" hidden></section>
+      <section id="v-coverage" class="view pad" hidden></section>
+    </main>
+
+    <footer>
+      <span>SpecLedger</span>
+      <span
+        >Created by
+        <a
+          href="https://github.com/moas98"
+          target="_blank"
+          rel="noopener noreferrer"
+          ><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"
+            /></svg
+          >moas98</a
+        ></span
+      >
+    </footer>
+    <dialog id="dlg">
+      <form method="dialog">
+        <div class="dh">
+          <h2>Name your snapshot</h2>
+          <p>
+            This name appears in the snapshot lists and in the export header.
+            You can rename it later in the Snapshots tab.
+          </p>
+        </div>
+        <div class="db">
+          <div id="dlgRows"></div>
+          <label class="nrow pat"
+            ><span class="fn"
+              >Default name pattern<small>saved for next uploads</small></span
+            ><input
+              class="txt"
+              id="pat"
+              maxlength="120"
+              autocomplete="off"
+              spellcheck="false"
+          /></label>
+          <p class="tok">
+            Tokens: <code>{file}</code> file name, <code>{title}</code> API
+            title, <code>{version}</code> API version,
+            <code>{date}</code> today.
+          </p>
+        </div>
+        <div class="df">
+          <button
+            type="button"
+            onclick="document.getElementById('dlg').close('cancel')"
+          >
+            Cancel</button
+          ><button class="pri" value="ok">Save snapshot</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast" role="status"></div>
+    <script src="app.js"></script>
+  </body>
 </html>
