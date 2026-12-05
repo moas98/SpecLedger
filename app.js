@@ -309,26 +309,33 @@ function audit(spec) {
 if (typeof document !== 'undefined') {
 /* ---------- storage ---------- */
 const idb = new Promise((ok, no) => { const q = indexedDB.open('spec-ledger', 1); q.onupgradeneeded = () => { q.result.createObjectStore('meta', { keyPath: 'id' }); q.result.createObjectStore('spec') }; q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error) });
-const dbq = async (st, mode, fn) => { const d = await idb; return new Promise((ok, no) => { const t = d.transaction(st, mode), r = fn(t.objectStore(st)); t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error) }) };
+const dbq = async (st, mode, fn) => { const d = await idb; return new Promise((ok, no) => { const tx = d.transaction(st, mode), r = fn(tx.objectStore(st)); tx.oncomplete = () => ok(r.result); tx.onerror = () => no(tx.error) }) };
 
-/* ---------- state + UI ---------- */
+/* ---------- state + helpers ---------- */
 let metas = [], curId = '', baseId = '', B = null, D = null, filter = 'all', tab = 'explorer';
 const sel = new Set();
-const fmt = t => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+const LRI = x => '\u2066' + x + '\u2069';   // keeps numbers/dates in reading order inside Arabic text
+const fmt = n => { const d = new Date(n); return LRI(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`) };
 const label = m => m ? `${m.name} · ${fmt(m.addedAt)}` : '';
 const kb = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' KB';
-let tt; const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 2800) };
+let tt; const toast = m => { const e = $('#toast'); e.textContent = m; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 3000) };
 const save = (name, text) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000) };
-const copy = async t => { try { await navigator.clipboard.writeText(t) } catch { const x = document.createElement('textarea'); x.value = t; document.body.append(x); x.select(); document.execCommand('copy'); x.remove() } toast('Copied to clipboard') };
+const copy = async x => { try { await navigator.clipboard.writeText(x) } catch { const e = document.createElement('textarea'); e.value = x; document.body.append(e); e.select(); document.execCommand('copy'); e.remove() } toast(t('copied')) };
 
-/* default snapshot name: a pattern the person can edit; tokens {file} {title} {version} {date} */
+/* ---------- naming: default pattern + duplicate handling ---------- */
+const pad = n => String(n).padStart(2, '0');
+const stamp = () => { const d = new Date(); return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` } };
 const pat0 = () => { try { return localStorage.getItem('sl-pattern') || '{file}' } catch { return '{file}' } };
-const fmtName = (pt, it) => pt.replace(/\{(file|title|version|date)\}/g, (_, k) => ({ file: it.file.replace(/\.json$/i, ''), title: it.spec.info?.title || '', version: it.spec.info?.version || '', date: new Date().toISOString().slice(0, 10) })[k]).replace(/\s+/g, ' ').trim() || it.file;
+/* a duplicate gets the current date (unless the pattern has {date}) and time (unless it has {time}) so the copies stay distinguishable */
+const fmtName = (pt, it) => {
+  const st = it.stamp, r = pt.replace(/\{(file|title|version|date|time)\}/g, (_, k) => ({ file: it.file.replace(/\.json$/i, ''), title: it.spec.info?.title || '', version: it.spec.info?.version || '', date: st.date, time: st.time })[k]).replace(/\s+/g, ' ').trim() || it.file;
+  return it.dupe ? `${r} ${/\{date\}/.test(pt) ? '' : st.date + ' '}${/\{time\}/.test(pt) ? '' : st.time}`.replace(/\s+/g, ' ').trim() : r;
+};
 function askNames(items) {
   return new Promise(res => {
     const d = $('#dlg'), rows = $('#dlgRows'), pat = $('#pat');
     pat.value = pat0(); d.returnValue = '';
-    rows.innerHTML = items.map((it, i) => `<label class="nrow"><span class="fn">${esc(it.file)}<small>${kb(it.size)} · ${it.ops} endpoints</small></span><input class="txt" data-i="${i}" maxlength="120" autocomplete="off"></label>`).join('');
+    rows.innerHTML = items.map((it, i) => `<label class="nrow"><span class="fn">${esc(it.file)}<small>${esc(t('dlg.info', { size: LRI(kb(it.size)), n: it.ops }))}</small></span><input class="txt" data-i="${i}" maxlength="120" autocomplete="off"></label>`).join('');
     const fill = () => items.forEach((it, i) => { const inp = rows.children[i].querySelector('input'); if (!inp.dataset.edited) inp.value = fmtName(pat.value, it) });
     rows.oninput = e => { if (e.target.dataset.i !== undefined) e.target.dataset.edited = 1 };
     pat.oninput = fill; fill();
@@ -340,21 +347,31 @@ function askNames(items) {
     d.showModal(); const f = rows.querySelector('input'); f.focus(); f.select();
   });
 }
+function askDup(dups) {
+  return new Promise(res => {
+    const d = $('#dup'); d.returnValue = '';
+    $('#dupRows').innerHTML = dups.map(x => `<li><b>${esc(x.file)}</b><span>${esc(x.of.addedAt ? t('dup.same', { name: x.of.name || x.of.file, date: fmt(x.of.addedAt) }) : t('dup.batch'))}</span></li>`).join('');
+    d.onclose = () => res(d.returnValue === 'ok');
+    d.showModal();
+  });
+}
 async function ingest(files) {
-  let last = ''; const items = [];
+  let last = ''; const items = [], dups = [];
   for (const f of files) {
     let spec, text;
-    try { text = await f.text(); spec = JSON.parse(text) } catch { toast(f.name + ': not valid JSON'); continue }
-    if (!spec.paths) { toast(f.name + ': no "paths" — not a swagger/OpenAPI file'); continue }
-    const h = hash(text), dup = metas.find(m => m.hash === h) || items.find(x => x.hash === h);
-    if (dup) { toast(`${f.name} is identical to "${dup.name || dup.file}" — skipped`); if (dup.id) last = dup.id; continue }
-    const mm = build(spec); items.push({ file: f.name, spec, hash: h, size: text.length, ops: mm.ops.size, schemas: Object.keys(mm.S).length });
+    try { text = await f.text(); spec = JSON.parse(text) } catch { toast(t('err.json', { file: f.name })); continue }
+    if (!spec.paths) { toast(t('err.paths', { file: f.name })); continue }
+    const h = hash(text), sh = hash(stable(spec)), mm = build(spec);   // sh ignores whitespace and key order: "nothing changed"
+    const it = { file: f.name, spec, hash: h, shash: sh, size: text.length, ops: mm.ops.size, schemas: Object.keys(mm.S).length, stamp: stamp() };
+    const of = metas.find(m => m.shash === sh || m.hash === h) || items.find(x => x.shash === sh);
+    if (of) { it.of = of; it.dupe = true; dups.push(it) } else items.push(it);
   }
+  if (dups.length) { if (await askDup(dups)) items.push(...dups); else if (!items.length) { const o = dups[0].of; if (o.id) { curId = o.id; baseId = metas.find(m => m.id !== o.id)?.id || ''; await load() } return } }
   if (items.length) {
     const names = await askNames(items);
     if (names) for (const [i, it] of items.entries()) {
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-      const meta = { id, name: names[i], file: it.file, addedAt: Date.now() + i, size: it.size, hash: it.hash, title: it.spec.info?.title || '', version: it.spec.info?.version || '', ops: it.ops, schemas: it.schemas };
+      const meta = { id, name: names[i], file: it.file, addedAt: Date.now() + i, size: it.size, hash: it.hash, shash: it.shash, title: it.spec.info?.title || '', version: it.spec.info?.version || '', ops: it.ops, schemas: it.schemas };
       await dbq('spec', 'readwrite', s => s.put(it.spec, id)); await dbq('meta', 'readwrite', s => s.put(meta));
       metas.unshift(meta); last = id;
     }
@@ -364,6 +381,8 @@ async function ingest(files) {
   curId = last; const i = metas.findIndex(m => m.id === last); baseId = metas[i + 1]?.id || '';
   await load();
 }
+
+/* ---------- load + render ---------- */
 async function load() {
   if (!curId) return render();
   const spec = await dbq('spec', 'readonly', s => s.get(curId));
@@ -377,14 +396,14 @@ function render() {
   $('#drop').hidden = has; $('#cmp').hidden = $('#tabs').hidden = !has;
   if (!has) { $$('.view').forEach(v => v.hidden = true); return }
   $('#cur').innerHTML = metas.map(m => `<option value="${m.id}" ${m.id === curId ? 'selected' : ''}>${esc(label(m))}</option>`).join('');
-  $('#base').innerHTML = '<option value="">— none —</option>' + metas.filter(m => m.id !== curId).map(m => `<option value="${m.id}" ${m.id === baseId ? 'selected' : ''}>${esc(label(m))}</option>`).join('');
-  const t = M?.spec.info || {}; $('#meta').innerHTML = [t.title, 'v' + (t.version || '?'), M?.ops.size + ' endpoints', Object.keys(S).length + ' schemas'].filter(Boolean).map(x => `<i>${esc(x)}</i>`).join('');
+  $('#base').innerHTML = `<option value="">${esc(t('cmp.none'))}</option>` + metas.filter(m => m.id !== curId).map(m => `<option value="${m.id}" ${m.id === baseId ? 'selected' : ''}>${esc(label(m))}</option>`).join('');
+  const i = M?.spec.info || {}; $('#meta').innerHTML = [i.title, 'v' + (i.version || '?'), t('meta.ep', { n: M?.ops.size }), t('meta.sc', { n: Object.keys(S).length })].filter(Boolean).map(x => `<i>${esc(x)}</i>`).join('');
   const n = D ? D.ops.added.length + D.ops.changed.length + D.ops.typed.length + D.ops.removed.length + D.meta.length : 0; $('#chgN').textContent = n || '';
   showTab(tab); renderTree(); renderChanges(); renderSnaps(); renderCoverage();
 }
-function showTab(t) {
-  tab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-  ['explorer', 'changes', 'snaps', 'coverage'].forEach(x => $('#v-' + x).hidden = x !== t || !metas.length);
+function showTab(x) {
+  tab = x; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === x));
+  ['explorer', 'changes', 'snaps', 'coverage'].forEach(v => $('#v-' + v).hidden = v !== x || !metas.length);
 }
 function renderTree() {
   const q = $('#q').value.toLowerCase(), tags = new Map();
@@ -392,15 +411,15 @@ function renderTree() {
     const st = D?.st.get(op.key) || '';
     if (filter === 'new' && st !== 'new') continue; if (filter === 'changed' && !(st && st !== 'new')) continue;
     if (q && !(op.key + ' ' + (op.o.summary || '') + ' ' + op.roles.join(' ') + ' ' + op.tags.join(' ')).toLowerCase().includes(q)) continue;
-    for (const t of op.tags) { if (!tags.has(t)) tags.set(t, []); tags.get(t).push(op) }
+    for (const g of op.tags) { if (!tags.has(g)) tags.set(g, []); tags.get(g).push(op) }
   }
-  const groups = new Map(); [...tags.keys()].sort().forEach(t => { const g = t.split('.')[0]; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(t) });
+  const groups = new Map(); [...tags.keys()].sort().forEach(g => { const k = g.split('.')[0]; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(g) });
   const open = q || filter !== 'all' ? 'open' : '';
-  $('#tree').innerHTML = [...groups].map(([g, ts_]) => `<div class="grp"><h4>${esc(g)}<small>${ts_.reduce((a, t) => a + tags.get(t).length, 0)}</small></h4>` + ts_.map(t => {
-    const list = tags.get(t).sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
-    return `<details ${open}><summary><input type="checkbox" data-tag="1"><span>${esc(t.includes('.') ? t.slice(g.length + 1) : t)}</span><small>${list.length}</small></summary>` +
-      list.map(op => { const st = D?.st.get(op.key); return `<label class="row" title="${esc(op.o.summary || '')}"><input type="checkbox" data-k="${esc(op.key)}"><span class="m ${op.method}">${op.method}</span><span class="p">${esc(op.path)}</span>${st ? `<i class="badge ${st}">${st}</i>` : ''}</label>` }).join('') + '</details>';
-  }).join('') + '</div>').join('') || '<p class="empty" style="padding:12px">No endpoints match.</p>';
+  $('#tree').innerHTML = [...groups].map(([g, list]) => `<div class="grp"><h4>${esc(g)}<small>${list.reduce((a, k) => a + tags.get(k).length, 0)}</small></h4>` + list.map(k => {
+    const ops = tags.get(k).sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
+    return `<details ${open}><summary><input type="checkbox" data-tag="1"><span>${esc(k.includes('.') ? k.slice(g.length + 1) : k)}</span><small>${ops.length}</small></summary>` +
+      ops.map(op => { const st = D?.st.get(op.key); return `<label class="row" title="${esc(op.o.summary || '')}"><input type="checkbox" data-k="${esc(op.key)}"><span class="m ${op.method}">${op.method}</span><span class="p">${esc(op.path)}</span>${st ? `<i class="badge ${st}">${esc(t('st.' + st))}</i>` : ''}</label>` }).join('') + '</details>';
+  }).join('') + '</div>').join('') || `<p class="empty" style="padding:12px">${esc(t('tree.none'))}</p>`;
   $('#selDiff').hidden = !D; $('#chips').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.f === filter));
   syncChecks();
 }
@@ -409,45 +428,52 @@ function syncChecks() {
   $$('#tree details').forEach(d => { const r = $$('input[data-k]', d), n = r.filter(i => i.checked).length, b = $('input[data-tag]', d); b.checked = n > 0 && n === r.length; b.indeterminate = n > 0 && n < r.length });
   refreshMd();
 }
-let mt; function refreshMd() { clearTimeout(mt); mt = setTimeout(() => { const k = [...sel]; $('#selN').textContent = k.length + ' selected'; const md = k.length ? genMd(k, { raw: $('#raw').checked }) : '← Tick endpoints or whole tags on the left.\n\nThe Markdown for everything you select (URL, permissions, parameters, validation, TypeScript interfaces, enums with Arabic/English labels, notes) appears here.'; $('#out').innerHTML = k.length && md.length < 400000 ? hl(md) : esc(md); $('#size').textContent = k.length ? kb(md.length) + ' · ' + md.split('\n').length + ' lines' : '' }, 120) }
-const hl = t => esc(t).replace(/^(#{1,6} .*)$/gm, '<span class="h">$1</span>').replace(/^(&gt; .*)$/gm, '<span class="q">$1</span>').replace(/^(```.*)$/gm, '<span class="f">$1</span>').replace(/^(\|.*)$/gm, '<span class="t">$1</span>');
+const hl = x => esc(x).replace(/^(#{1,6} .*)$/gm, '<span class="h">$1</span>').replace(/^(&gt; .*)$/gm, '<span class="q">$1</span>').replace(/^(```.*)$/gm, '<span class="f">$1</span>').replace(/^(\|.*)$/gm, '<span class="t">$1</span>');
+let mt; function refreshMd() {
+  clearTimeout(mt); mt = setTimeout(() => {
+    const k = [...sel]; $('#selN').textContent = t('sel.n', { n: k.length });
+    const md = k.length ? genMd(k, { raw: $('#raw').checked }) : t('md.placeholder');
+    $('#out').innerHTML = k.length && md.length < 400000 ? hl(md) : esc(md);
+    $('#size').textContent = k.length ? t('size', { kb: LRI(kb(md.length)), lines: md.split('\n').length }) : '';
+  }, 120);
+}
 const mdNow = () => genMd([...sel], { raw: $('#raw').checked });
 
 function renderChanges() {
   const el = $('#v-changes');
-  if (!D) { el.innerHTML = '<p class="empty">Choose a snapshot in “compared with” (or upload a newer swagger.json) to see what changed.</p>'; return }
-  const o = D.ops, s = D.sch, card = (n, l, c) => `<div class="card ${c}"><b>${n}</b><span>${l}</span></div>`;
+  if (!D) { el.innerHTML = `<p class="empty">${esc(t('ch.empty'))}</p>`; return }
+  const o = D.ops, s = D.sch, card = (n, l, c) => `<div class="card ${c}"><b>${n}</b><span>${esc(l)}</span></div>`;
   const ul = L => '<ul>' + L.map(([a, k, v]) => `<li class="d${a === '+' ? 'a' : a === '−' ? 'r' : 'c'}"><code>${a}</code><span>${esc(k)}</span><em>${esc(v)}</em></li>`).join('') + '</ul>';
-  const lines = L => { const f = L.filter(x => !x[1].startsWith('raw ')), r = L.filter(x => x[1].startsWith('raw ')); return (f.length ? ul(f) : '') + (r.length ? `<details><summary>Raw JSON differences <small>${r.length}</small></summary>${ul(r)}</details>` : '') };
+  const lines = L => { const f = L.filter(x => !x[1].startsWith('raw ')), r = L.filter(x => x[1].startsWith('raw ')); return (f.length ? ul(f) : '') + (r.length ? `<details><summary>${esc(t('ch.raw'))} <small>${r.length}</small></summary>${ul(r)}</details>` : '') };
   const opl = k => { const [m, ...p] = k.split(' '); return `<span class="m ${m}">${m}</span><span class="p">${esc(p.join(' '))}</span>` };
-  const sec = (t, a) => a.length ? `<h3>${t} <small>${a.length}</small></h3>${a.join('')}` : '';
+  const sec = (title, a) => a.length ? `<h3>${esc(title)} <small>${a.length}</small></h3>${a.join('')}` : '';
   const chips = a => a.length ? [`<div class="tchips">${a.map(n => `<code>${esc(n)}</code>`).join('')}</div>`] : [];
-  el.innerHTML = `<div class="cards">${card(o.added.length, 'new endpoints', 'add')}${card(o.removed.length, 'removed endpoints', 'del')}${card(o.changed.length, 'endpoints changed', 'chg')}${card(o.typed.length, 'affected by type changes', 'chg')}${card(s.added.length + s.removed.length + s.changed.length, 'schema changes', '')}${card(D.meta.length, 'API metadata changes', '')}</div>
-  <div class="bar"><button class="pri" id="selChg">Select new + changed in Explorer</button><button id="repCopy">Copy change report</button><button id="repDl">Download report (.md)</button></div>` +
-    sec('API metadata (info, servers, security, tags…)', D.meta.length ? [ul(D.meta)] : []) +
-    sec('New endpoints', o.added.map(k => `<div class="li">${opl(k)}</div>`)) + sec('Removed endpoints', o.removed.map(k => `<div class="li">${opl(k)}</div>`)) +
-    sec('Changed endpoints', o.changed.map(c => `<details><summary>${opl(c.k)}<small>${c.L.length}</small></summary>${lines(c.L)}</details>`)) +
-    sec('Affected by schema changes', o.typed.map(c => `<details><summary>${opl(c.k)}<small>${c.hit.length} type(s)</small></summary><div class="tchips">${c.hit.map(n => `<code>${esc(n)}</code>`).join('')}</div></details>`)) +
-    sec('New schemas', chips(s.added)) + sec('Removed schemas', chips(s.removed)) +
-    sec('Changed schemas (incl. enum values & Arabic labels)', s.changed.map(c => `<details><summary><span class="p">${esc(c.n)}</span><small>${c.L.length}</small></summary>${lines(c.L)}</details>`));
+  el.innerHTML = `<div class="cards">${card(o.added.length, t('ch.new'), 'add')}${card(o.removed.length, t('ch.removed'), 'del')}${card(o.changed.length, t('ch.changed'), 'chg')}${card(o.typed.length, t('ch.typed'), 'chg')}${card(s.added.length + s.removed.length + s.changed.length, t('ch.schemas'), '')}${card(D.meta.length, t('ch.meta'), '')}</div>
+  <div class="bar"><button class="pri" id="selChg">${esc(t('ch.selBtn'))}</button><button id="repCopy">${esc(t('ch.repCopy'))}</button><button id="repDl">${esc(t('ch.repDl'))}</button></div>` +
+    sec(t('ch.s.meta'), D.meta.length ? [ul(D.meta)] : []) +
+    sec(t('ch.s.new'), o.added.map(k => `<div class="li">${opl(k)}</div>`)) + sec(t('ch.s.removed'), o.removed.map(k => `<div class="li">${opl(k)}</div>`)) +
+    sec(t('ch.s.changed'), o.changed.map(c => `<details><summary>${opl(c.k)}<small>${c.L.length}</small></summary>${lines(c.L)}</details>`)) +
+    sec(t('ch.s.typed'), o.typed.map(c => `<details><summary>${opl(c.k)}<small>${esc(t('ch.types', { n: c.hit.length }))}</small></summary><div class="tchips">${c.hit.map(n => `<code>${esc(n)}</code>`).join('')}</div></details>`)) +
+    sec(t('ch.s.newSch'), chips(s.added)) + sec(t('ch.s.remSch'), chips(s.removed)) +
+    sec(t('ch.s.chgSch'), s.changed.map(c => `<details><summary><span class="p">${esc(c.n)}</span><small>${c.L.length}</small></summary>${lines(c.L)}</details>`));
 }
 function renderCoverage() {
-  const a = audit(M.spec), bad = a.rows.filter(r => r.status !== 'rendered'), t = a.totals, card = (n, l, c = '') => `<div class="card ${c}"><b>${n}</b><span>${l}</span></div>`;
-  $('#v-coverage').innerHTML = `<div class="cards">${card(t.endpoints, 'endpoints')}${card(t.parameters, 'parameters')}${card(t.schemas, 'schemas')}${card(t.enums, 'enum fields')}${card(t.enumValues, 'enum values')}${card(t.missingAr, 'enum values without Arabic label', t.missingAr ? 'chg' : 'add')}${card(t.examples, 'examples')}</div>
-  <p class="${bad.length ? 'warn' : 'ok'}">${bad.length ? bad.length + ' keyword(s) in this file have no dedicated section in the Markdown. They are still included in the “Raw JSON” blocks — keep that option ticked.' : `All ${a.rows.length} distinct keywords found in this file are rendered by the Markdown export.`}</p>` +
-    (a.missing.length ? `<details><summary>Enum values with no Arabic label <small>${a.missing.length}${a.missing.length >= 300 ? '+' : ''}</small></summary><div class="tchips">${a.missing.map(x => `<span>${esc(x)}</span>`).join('')}</div></details>` : '') +
-    `<table><thead><tr><th>Level</th><th>Keyword</th><th>Occurrences</th><th>Export</th></tr></thead><tbody>${a.rows.sort((x, y) => (x.status === 'raw') - (y.status === 'raw') || x.level.localeCompare(y.level)).map(r => `<tr><td>${r.level}</td><td class="n">${esc(r.key)}</td><td class="n">${r.n}</td><td class="${r.status === 'raw' ? 'warn' : 'ok'}">${r.status === 'raw' ? 'Raw JSON only' : 'Rendered'}</td></tr>`).join('')}</tbody></table>`;
+  const a = audit(M.spec), bad = a.rows.filter(r => r.status !== 'rendered'), x = a.totals, card = (n, l, c = '') => `<div class="card ${c}"><b>${n}</b><span>${esc(l)}</span></div>`;
+  $('#v-coverage').innerHTML = `<div class="cards">${card(x.endpoints, t('cv.ep'))}${card(x.parameters, t('cv.par'))}${card(x.schemas, t('cv.sch'))}${card(x.enums, t('cv.enf'))}${card(x.enumValues, t('cv.env'))}${card(x.missingAr, t('cv.miss'), x.missingAr ? 'chg' : 'add')}${card(x.examples, t('cv.ex'))}</div>
+  <p class="${bad.length ? 'warn' : 'ok'}">${esc(bad.length ? t('cv.warn', { n: bad.length }) : t('cv.ok', { n: a.rows.length }))}</p>` +
+    (a.missing.length ? `<details><summary>${esc(t('cv.missList'))} <small>${a.missing.length}${a.missing.length >= 300 ? '+' : ''}</small></summary><div class="tchips">${a.missing.map(m => `<span>${esc(m)}</span>`).join('')}</div></details>` : '') +
+    `<table><thead><tr><th>${esc(t('cv.level'))}</th><th>${esc(t('cv.key'))}</th><th>${esc(t('cv.occ'))}</th><th>${esc(t('cv.export'))}</th></tr></thead><tbody>${a.rows.sort((p, q) => (p.status === 'raw') - (q.status === 'raw') || p.level.localeCompare(q.level)).map(r => `<tr><td>${r.level}</td><td class="n">${esc(r.key)}</td><td class="n">${r.n}</td><td class="${r.status === 'raw' ? 'warn' : 'ok'}">${esc(r.status === 'raw' ? t('cv.rawOnly') : t('cv.rendered'))}</td></tr>`).join('')}</tbody></table>`;
 }
 function renderSnaps() {
-  $('#v-snaps').innerHTML = `<div class="bar"><button data-a="all" class="danger">Delete all</button><span class="hint">Rename a snapshot to tell versions apart, for example “Release 2.4”. New uploads ask for a name first.</span></div><table><thead><tr><th>Name</th><th>Uploaded</th><th>Version</th><th>Endpoints</th><th>Schemas</th><th>Size</th><th></th></tr></thead><tbody>` +
-    metas.map(m => `<tr class="${m.id === curId ? 'cur' : ''}"><td>${esc(m.name)}${m.file && m.file !== m.name ? `<small class="orig">${esc(m.file)}</small>` : ''}</td><td class="n">${fmt(m.addedAt)}</td><td class="n">${esc(m.version)}</td><td class="n">${m.ops}</td><td class="n">${m.schemas}</td><td class="n">${kb(m.size)}</td><td class="acts"><button data-a="view" data-id="${m.id}">View</button><button data-a="base" data-id="${m.id}">Baseline</button><button data-a="ren" data-id="${m.id}">Rename</button><button data-a="del" data-id="${m.id}" class="danger">Delete</button></td></tr>`).join('') + '</tbody></table>';
+  $('#v-snaps').innerHTML = `<div class="bar"><button data-a="all" class="danger">${esc(t('sn.delAll'))}</button><span class="hint">${esc(t('sn.hint'))}</span></div><table><thead><tr><th>${esc(t('sn.name'))}</th><th>${esc(t('sn.up'))}</th><th>${esc(t('sn.ver'))}</th><th>${esc(t('sn.ep'))}</th><th>${esc(t('sn.sc'))}</th><th>${esc(t('sn.size'))}</th><th></th></tr></thead><tbody>` +
+    metas.map(m => `<tr class="${m.id === curId ? 'cur' : ''}"><td>${esc(m.name)}${m.file && m.file !== m.name ? `<small class="orig">${esc(m.file)}</small>` : ''}</td><td class="n">${fmt(m.addedAt)}</td><td class="n">${esc(m.version)}</td><td class="n">${m.ops}</td><td class="n">${m.schemas}</td><td class="n">${kb(m.size)}</td><td class="acts"><button data-a="view" data-id="${m.id}">${esc(t('sn.view'))}</button><button data-a="base" data-id="${m.id}">${esc(t('sn.base'))}</button><button data-a="ren" data-id="${m.id}">${esc(t('sn.ren'))}</button><button data-a="del" data-id="${m.id}" class="danger">${esc(t('sn.del'))}</button></td></tr>`).join('') + '</tbody></table>';
 }
 function startRename(m, tr) {
-  const td = tr.firstElementChild; td.innerHTML = `<input class="txt ren" maxlength="120" value="${esc(m.name)}" aria-label="Snapshot name">`;
+  const td = tr.firstElementChild; td.innerHTML = `<input class="txt ren" maxlength="120" value="${esc(m.name)}" aria-label="${esc(t('sn.nameAria'))}">`;
   const inp = $('input', td); inp.focus(); inp.select(); let done = false;
   const end = async ok => {
     if (done) return; done = true; const v = inp.value.trim();
-    if (ok && v && v !== m.name) { m.name = v; await dbq('meta', 'readwrite', s => s.put(m)); if (m.id === curId) curLabel = label(m); toast('Renamed') }
+    if (ok && v && v !== m.name) { m.name = v; await dbq('meta', 'readwrite', s => s.put(m)); if (m.id === curId) curLabel = label(m); toast(t('sn.renamed')) }
     render();
   };
   inp.onkeydown = e => { if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false) }; inp.onblur = () => end(true);
@@ -457,12 +483,13 @@ function startRename(m, tr) {
 const pick = () => $('#file').click();
 $('#upBtn').onclick = $('#upBtn2').onclick = pick;
 $('#file').onchange = e => { ingest([...e.target.files]); e.target.value = '' };
+$('#dlgCancel').onclick = () => $('#dlg').close('cancel'); $('#dupCancel').onclick = () => $('#dup').close('cancel');
 addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('over') });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('over') });
 addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('over'); ingest([...e.dataTransfer.files]) });
 $('#cur').onchange = e => { curId = e.target.value; if (baseId === curId) baseId = ''; load() };
 $('#base').onchange = e => { baseId = e.target.value; load() };
-$('#tabs').onclick = e => { const t = e.target.closest('button')?.dataset.t; if (t) showTab(t) };
+$('#tabs').onclick = e => { const v = e.target.closest('button')?.dataset.t; if (v) showTab(v) };
 $('#q').oninput = renderTree;
 $('#chips').onclick = e => { const f = e.target.dataset.f; if (f) { filter = f; renderTree() } };
 $('#tree').onchange = e => {
@@ -476,36 +503,37 @@ $('#raw').onchange = refreshMd;
 $('#theme').onclick = () => { const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; r.dataset.theme = dark ? 'light' : 'dark'; try { localStorage.setItem('sl-theme', r.dataset.theme) } catch { } };
 addEventListener('keydown', e => { if (e.key === '/' && metas.length && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); showTab('explorer'); $('#q').focus() } });
 $('#clr').onclick = () => { sel.clear(); syncChecks() };
-$('#selDiff').onclick = () => { D.st.forEach((v, k) => sel.add(k)); syncChecks(); toast(sel.size + ' new/changed endpoints selected') };
-$('#copy').onclick = () => sel.size ? copy(mdNow()) : toast('Select endpoints first');
-$('#dl').onclick = () => sel.size ? save(`api-${(M.spec.info?.title || 'spec').replace(/\W+/g, '-')}-${sel.size}-endpoints.md`, mdNow()) : toast('Select endpoints first');
+$('#selDiff').onclick = () => { D.st.forEach((v, k) => sel.add(k)); syncChecks(); toast(t('ch.sel', { n: sel.size })) };
+$('#copy').onclick = () => sel.size ? copy(mdNow()) : toast(t('sel.first'));
+$('#dl').onclick = () => sel.size ? save(`api-${(M.spec.info?.title || 'spec').replace(/\W+/g, '-')}-${sel.size}-endpoints.md`, mdNow()) : toast(t('sel.first'));
 $('#v-changes').onclick = e => {
   const id = e.target.id; if (!id) return;
   const rep = () => changesMd(D, label(metas.find(m => m.id === baseId)), curLabel);
-  if (id === 'selChg') { sel.clear(); D.st.forEach((v, k) => sel.add(k)); showTab('explorer'); filter = 'all'; renderTree(); toast(sel.size + ' endpoints selected') }
+  if (id === 'selChg') { sel.clear(); D.st.forEach((v, k) => sel.add(k)); showTab('explorer'); filter = 'all'; renderTree(); toast(t('ch.sel', { n: sel.size })) }
   if (id === 'repCopy') copy(rep()); if (id === 'repDl') save('api-changes.md', rep());
 };
 $('#v-snaps').onclick = async e => {
   const b = e.target.closest('button'); if (!b) return; const id = b.dataset.id, m = metas.find(x => x.id === id);
   if (b.dataset.a === 'all') {
-    if (!confirm(`Delete all ${metas.length} saved snapshots? This cannot be undone.`)) return;
+    if (!confirm(t('sn.confirmAll', { n: metas.length }))) return;
     await dbq('meta', 'readwrite', s => s.clear()); await dbq('spec', 'readwrite', s => s.clear());
-    metas = []; curId = baseId = ''; M = null; B = null; D = null; sel.clear(); render(); toast('All snapshots deleted'); return;
+    metas = []; curId = baseId = ''; M = null; B = null; D = null; sel.clear(); render(); toast(t('sn.allDeleted')); return;
   }
   if (!m) return;
   if (b.dataset.a === 'view') { curId = id; if (baseId === id) baseId = ''; await load() }
   if (b.dataset.a === 'base') { baseId = id; if (curId === id) curId = metas.find(x => x.id !== id)?.id || id; await load(); showTab('changes') }
   if (b.dataset.a === 'ren') startRename(m, b.closest('tr'));
-  if (b.dataset.a === 'del' && confirm(`Delete snapshot “${m.name}”? This cannot be undone.`)) {
+  if (b.dataset.a === 'del' && confirm(t('sn.confirm', { name: m.name }))) {
     await dbq('meta', 'readwrite', s => s.delete(id)); await dbq('spec', 'readwrite', s => s.delete(id));
     metas = metas.filter(x => x.id !== id); if (curId === id) curId = metas[0]?.id || ''; if (baseId === id) baseId = '';
     if (!curId) { M = null; render() } else await load();
-    toast('Snapshot deleted');
+    toast(t('sn.deleted'));
   }
 };
+window.onLang = () => { if (metas.length && M) { curLabel = label(metas.find(m => m.id === curId)); render() } };
 
 (async () => {
-  try { metas = (await dbq('meta', 'readonly', s => s.getAll())).sort((a, b) => b.addedAt - a.addedAt) } catch (e) { toast('Storage unavailable: ' + e.message) }
+  try { metas = (await dbq('meta', 'readonly', s => s.getAll())).sort((a, b) => b.addedAt - a.addedAt) } catch (e) { toast(t('err.store', { msg: e.message })) }
   if (metas.length) { curId = metas[0].id; baseId = metas[1]?.id || ''; await load() } else render();
 })();
 }

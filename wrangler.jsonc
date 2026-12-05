@@ -2,6 +2,11 @@
   "name": "specledger",
   "compatibility_date": "2026-12-01",
   "assets": {
-    "directory": "./",
+    "directory": "./"
   },
+  // Serves the app at https://specledger.mohammedalsaigh.dev
+  // Cloudflare creates the DNS record for you on deploy (the zone mohammedalsaigh.dev must be in this account).
+  "routes": [
+    { "pattern": "specledger.mohammedalsaigh.dev", "custom_domain": true }
+  ]
 }
